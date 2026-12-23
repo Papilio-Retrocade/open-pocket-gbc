@@ -36,3 +36,5 @@ hardware/pcb/fp-info-cache
 /apps/studio/dist/
 impl/
 baseline-*.log
+sim-*.log
+*.vvp
