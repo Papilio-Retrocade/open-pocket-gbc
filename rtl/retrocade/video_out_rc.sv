@@ -247,7 +247,7 @@ wire  [9:0] dbg_yo  = cy - 10'd4;
 wire  [2:0] dbg_col = 3'(dbg_xo / 11'd24);
 wire  [4:0] dbg_rw  = 5'(dbg_yo / 10'd20);
 wire        dbg_in  = (cx >= 11'd4) && (cx < 11'd196) && (dbg_xo % 11'd24) < 11'd20 &&
-                      (cy >= 10'd4) && (cy < 10'd404) && (dbg_yo % 10'd20) < 10'd16 && dbg_rw < 4'd20;
+                      (cy >= 10'd4) && (cy < 10'd404) && (dbg_yo % 10'd20) < 10'd16 && dbg_rw < 5'd20;
 wire  [7:0] dbg_ix  = {dbg_rw, 3'b000} + {5'b00000, dbg_col};
 wire        dbg_val = dbg_s2[dbg_ix];
 
