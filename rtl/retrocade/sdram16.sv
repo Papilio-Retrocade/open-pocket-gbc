@@ -32,6 +32,7 @@ module sdram16 #(
     input      [23:0] cart_addr,       // byte address
     input       [7:0] cart_din,
     output reg  [7:0] cart_dout,
+    output reg [31:0] dbg_cap,         // RC_DEBUG: byte captured from the SDRAM for cart addresses 0x104, 0x105, 0x106, 0x108
 
     // low priority port (32-bit word access, address relative to LP_BASE)
     input             lp_block,
@@ -292,8 +293,16 @@ end
 always @(posedge clk) begin
     lp_rvalid <= 0;
     dl_rvalid <= 0;
-    if (cap_cart[RD_CAPTURE])
+    if (cap_cart[RD_CAPTURE]) begin
         cart_dout <= cap_lane[RD_CAPTURE] ? IO_sdram_dq[15:8] : IO_sdram_dq[7:0];
+        case ({acc_wa[22:0], cap_lane[RD_CAPTURE]})
+            24'h000104: dbg_cap[7:0]   <= cap_lane[RD_CAPTURE] ? IO_sdram_dq[15:8] : IO_sdram_dq[7:0];
+            24'h000105: dbg_cap[15:8]  <= cap_lane[RD_CAPTURE] ? IO_sdram_dq[15:8] : IO_sdram_dq[7:0];
+            24'h000106: dbg_cap[23:16] <= cap_lane[RD_CAPTURE] ? IO_sdram_dq[15:8] : IO_sdram_dq[7:0];
+            24'h000108: dbg_cap[31:24] <= cap_lane[RD_CAPTURE] ? IO_sdram_dq[15:8] : IO_sdram_dq[7:0];
+            default: ;
+        endcase
+    end
     if (cap_lp[RD_CAPTURE])
         w0 <= IO_sdram_dq;
     if (cap_lp[RD_CAPTURE+1]) begin

@@ -237,6 +237,7 @@ wire [22:0] mbc_addr;
 wire        is_cram_addr, cram_rd, cram_wr;
 wire [16:0] cram_addr;
 wire  [7:0] sdram_cart_dout;
+wire [31:0] dbg_cap;
 
 `ifndef RC_NO_CORE
 `ifdef RC_NO_GB
@@ -351,7 +352,7 @@ sdram16 u_sdram (
     .clk(clk_sys), .resetn(~sys_rst), .ready(sdram_ready),
     .cart_rd_strobe(sdram_rd & ~gb_reset), .cart_wr_strobe(cram_wr & ~gb_reset),
     .cart_addr(is_cram_addr ? (24'h800000 | {7'd0, cram_addr}) : {1'b0, mbc_addr}),
-    .cart_din(cart_di), .cart_dout(sdram_cart_dout),
+    .cart_din(cart_di), .cart_dout(sdram_cart_dout), .dbg_cap(dbg_cap),
     .lp_block(gb_running & ~sdram_rd),
     .lp_req(lp_req), .lp_ack(lp_ack), .lp_we(lp_we), .lp_addr(lp_addr),
     .lp_wdata(lp_wdata), .lp_be(lp_be), .lp_rdata(lp_rdata), .lp_rvalid(lp_rvalid),
@@ -428,7 +429,7 @@ wire        fb_reset = sys_rst | ~sdram_ready | (rom_present & gb_reset);
 `ifdef RC_DEBUG
 localparam DBG_ON = 1'b1;
 reg ce_seen = 0;
-reg [111:0] dbg_q = 112'd0;
+reg [127:0] dbg_q = 128'd0;
 reg [19:0] dbg_rdcnt = 0;
 reg [14:0] dbg_lastaddr = 0;
 reg  [7:0] dbg_lastdata = 0;
@@ -459,7 +460,7 @@ always @(posedge clk_sys) begin
     dbg_q[7] <= ~osd_active;
     if (gb_reset) begin
         dbg_q[47:16] <= 32'd0;
-        dbg_q[111:48] <= 64'd0;
+        dbg_q[127:48] <= 80'd0;
         dbg_frames <= 8'd0;
         dbg_rdcnt <= 20'd0;
     end else begin
@@ -482,19 +483,21 @@ always @(posedge clk_sys) begin
         if (cart_rd) begin
             dbg_rdcnt <= dbg_rdcnt + 1'd1;
             if (ext_bus_addr == 15'h0143 && !ext_bus_a15) dbg_q[55:48] <= cart_do;
-            if (ext_bus_addr == 15'h014D && !ext_bus_a15) dbg_q[63:56] <= cart_do;
-            if (ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[71:64] <= cart_do;
+            if (ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[63:56] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[71:64] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0105 && !ext_bus_a15) dbg_q[79:72] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0106 && !ext_bus_a15) dbg_q[87:80] <= cart_do;
             dbg_lastaddr <= ext_bus_addr;
             dbg_lastdata <= cart_do;
         end
-        dbg_q[79:72]   <= dbg_lastaddr[7:0];
-        dbg_q[87:80]   <= {ext_bus_a15, dbg_lastaddr[14:8]};
-        dbg_q[95:88]   <= dbg_lastdata;
-        dbg_q[103:96]  <= dbg_rdcnt[19:12];
-        dbg_q[104]     <= isGBC;
-        dbg_q[105]     <= speed;
-        dbg_q[106]     <= is_cram_addr;
-        dbg_q[107]     <= sv_busy;
+        dbg_q[95:88]   <= dbg_lastaddr[7:0];
+        dbg_q[103:96]  <= {ext_bus_a15, dbg_lastaddr[14:8]};
+        dbg_q[111:104] <= dbg_lastdata;
+        dbg_q[119:112] <= dbg_rdcnt[19:12];
+        dbg_q[120]     <= isGBC;
+        dbg_q[121]     <= speed;
+        dbg_q[122]     <= is_cram_addr;
+        dbg_q[123]     <= sv_busy;
         if (lcd_vsync & ~dbg_vs_d) dbg_frames <= dbg_frames + 1'd1;
         dbg_q[39:32] <= dbg_frames;
         dbg_q[47:40] <= dbg_q[47:40] | ext_bus_addr[14:7];
@@ -504,10 +507,10 @@ always @(posedge clk_sys) begin
     if (ce) dbg_ceclk <= dbg_ceclk + 1'd1;
     ce_seen <= dbg_ceclk[3];
 end
-wire [111:0] dbg_bits = dbg_q;
+wire [159:0] dbg_bits = {dbg_cap, dbg_q};
 `else
 localparam DBG_ON = 1'b0;
-wire [111:0] dbg_bits = 112'd0;
+wire [159:0] dbg_bits = 160'd0;
 `endif
 
 // ================================================================ framebuffer
