@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Game Boy / Game Boy Color on the Papilio Retrocade -->
+<config name="GameBoy" version="0">
+  <actions>
+    <action name="init">
+      <!-- keep the core in reset until a cartridge has been loaded -->
+      <set id="R" value="0"/>
+    </action>
+    <action name="reset">
+      <set id="R" value="1"/>
+      <delay ms="10"/>
+      <set id="R" value="0"/>
+    </action>
+    <action name="reset_hide">
+      <link action="reset"/>
+      <hide/>
+    </action>
+  </actions>
+  <menu label="Game Boy">
+    <fileselector label="Cartridge:" ext="gb;gbc" index="0"/>
+    <fileselector label="Save:" ext="sav" index="1"/>
+    <menu label="System">
+      <list label="Model:" id="T" default="0" action="reset_hide">
+        <listentry label="Auto" value="0"/>
+        <listentry label="Game Boy" value="2"/>
+        <listentry label="Game Boy Color" value="1"/>
+      </list>
+      <list label="Fast boot:" id="F" default="0" action="reset_hide">
+        <listentry label="Off" value="0"/>
+        <listentry label="On" value="1"/>
+      </list>
+      <list label="Swap A/B:" id="W" default="0">
+        <listentry label="Off" value="0"/>
+        <listentry label="On" value="1"/>
+      </list>
+    </menu>
+    <menu label="Display">
+      <list label="Mode:" id="D" default="0">
+        <listentry label="Sharp" value="0"/>
+        <listentry label="LCD grid" value="1"/>
+        <listentry label="Scanlines" value="2"/>
+      </list>
+      <list label="DMG palette:" id="P" default="1">
+        <listentry label="Grey" value="0"/>
+        <listentry label="Green" value="1"/>
+        <listentry label="Pocket" value="2"/>
+        <listentry label="Light" value="3"/>
+        <listentry label="Amber" value="4"/>
+        <listentry label="Contrast" value="5"/>
+      </list>
+      <list label="GBC colours:" id="C" default="1">
+        <listentry label="Raw" value="0"/>
+        <listentry label="LCD correct" value="1"/>
+      </list>
+    </menu>
+    <button label="Reset" action="reset_hide"/>
+  </menu>
+</config>

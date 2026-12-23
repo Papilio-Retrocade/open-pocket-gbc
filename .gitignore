@@ -1,5 +1,5 @@
 # build output
-build/
+rtl/retrocade/rc_options.vh
 *.vvp
 *.log
 
@@ -38,3 +38,5 @@ impl/
 baseline-*.log
 sim-*.log
 *.vvp
+rtl/retrocade/rc_options.vh
+build-*.log
