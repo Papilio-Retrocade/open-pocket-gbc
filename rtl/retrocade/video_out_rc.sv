@@ -24,6 +24,10 @@ module video_out_rc (
     input             osd_enable,
     input      [14:0] osd_color,
 
+    // RC_DEBUG status bits (clk_sys domain, quasi static); all zero in a normal build
+    input      [47:0] dbg_bits,
+    input             dbg_on,
+
     // settings (quasi static, from the clk_sys domain)
     input             isGBC,
     input       [2:0] dmg_pal,
@@ -235,8 +239,21 @@ end
 // BGR555 overlay colour to RGB888
 wire [23:0] ovl_rgb = {ovl_col4[4:0], 3'b0, ovl_col4[9:5], 3'b0, ovl_col4[14:10], 3'b0};
 
+// RC_DEBUG status boxes: 6 rows x 8 boxes of 20 x 16 pixels at (4,4), pitch 24 x 20; green = 1, red = 0
+reg [47:0] dbg_s1, dbg_s2;
+always @(posedge clk) begin dbg_s1 <= dbg_bits; dbg_s2 <= dbg_s1; end
+wire [10:0] dbg_xo  = cx - 11'd4;
+wire  [9:0] dbg_yo  = cy - 10'd4;
+wire  [2:0] dbg_col = 3'(dbg_xo / 11'd24);
+wire  [2:0] dbg_rw  = 3'(dbg_yo / 10'd20);
+wire        dbg_in  = (cx >= 11'd4) && (cx < 11'd196) && (dbg_xo % 11'd24) < 11'd20 &&
+                      (cy >= 10'd4) && (cy < 10'd124) && (dbg_yo % 10'd20) < 10'd16 && dbg_rw < 3'd6;
+wire  [5:0] dbg_ix  = {dbg_rw, 3'b000} + {3'b000, dbg_col};
+wire        dbg_val = dbg_s2[dbg_ix];
+
 always @(posedge clk) begin
-    if (ovl_on4) rgb <= ovl_rgb;
+    if (dbg_on && dbg_in) rgb <= dbg_val ? 24'h00C800 : 24'hC80000;
+    else if (ovl_on4) rgb <= ovl_rgb;
     else if (s_dim) rgb <= dim(g5c);
     else            rgb <= g5c;
 end

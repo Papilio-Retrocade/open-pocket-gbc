@@ -411,6 +411,81 @@ wire        f_vsync  = pat ? pt_vsync  : lcd_vsync;
 wire        f_gbc    = pat ? 1'b1      : isGBC;
 wire        fb_reset = sys_rst | ~sdram_ready | (rom_present & gb_reset);
 
+
+// ================================================================ bring-up status boxes (RC_DEBUG)
+// Six rows of eight boxes in the top left corner of the HDMI picture (green = 1, red = 0), the same idea as
+// RETROCADE_DEBUG in the SNES port. "seen" boxes are sticky: rows 0-1 clear on a power-on reset, rows 2-5 each time
+// the core leaves reset.
+//  row 0 live:    gb_lock, hdmi_lock, sdram_ready, cart mounted, rom_present, core running, ce ticking, OSD closed
+//  row 1 loading: loading seen, ioctl_wr seen, dn_write seen, feed_done seen, dl_ack seen, ROM word != 0 seen, != FF seen, no PANIC (reserved)
+//  row 2 core:    cart_rd seen, nCS low seen, cart_wr seen, ROM bank > 1 seen, joypad polled seen, DMA seen, cart_do != 0 seen, cart_do != FF seen
+//  row 3 lcd:     lcd_on seen, lcd_on live, lcd_clkena seen, lcd_vsync seen, lcd_data != white seen, lcd_data == black seen, mode 3 seen, mode 2 seen
+//  row 4:         frame counter (lcd_vsync edges since the core left reset), bit 7 .. 0 left to right = bit 0 .. 7
+//  row 5:         ext_bus_addr[14:7] each seen set (how far the CPU reached into the cartridge)
+`ifdef RC_DEBUG
+localparam DBG_ON = 1'b1;
+reg ce_seen = 0;
+reg [47:0] dbg_q = 48'd0;
+reg        dbg_vs_d = 0;
+reg [7:0]  dbg_frames = 0;
+reg [3:0]  dbg_ceclk = 0;
+always @(posedge clk_sys) begin
+    dbg_vs_d <= lcd_vsync;
+    if (sys_rst) begin
+        dbg_q[15:8] <= 8'd0;
+    end else begin
+        if (loading)           dbg_q[8]  <= 1'b1;
+        if (ioctl_wr)          dbg_q[9]  <= 1'b1;
+        if (dn_write)          dbg_q[10] <= 1'b1;
+        if (feed_done)         dbg_q[11] <= 1'b1;
+        if (dl_ack)            dbg_q[12] <= 1'b1;
+        if (dl_ack && loading && fd_data != 16'h0000) dbg_q[13] <= 1'b1;
+        if (dl_ack && loading && fd_data != 16'hFFFF) dbg_q[14] <= 1'b1;
+    end
+    // live row 0
+    dbg_q[0] <= gb_lock;
+    dbg_q[1] <= hdmi_lock;
+    dbg_q[2] <= sdram_ready;
+    dbg_q[3] <= sd_mounted[0];
+    dbg_q[4] <= rom_present;
+    dbg_q[5] <= ~gb_reset;
+    dbg_q[6] <= ce_seen;
+    dbg_q[7] <= ~osd_active;
+    if (gb_reset) begin
+        dbg_q[47:16] <= 32'd0;
+        dbg_frames <= 8'd0;
+    end else begin
+        if (cart_rd)                                   dbg_q[16] <= 1'b1;
+        if (~nCS)                                      dbg_q[17] <= 1'b1;
+        if (cart_wr)                                   dbg_q[18] <= 1'b1;
+        if (mbc_addr[22:14] > 9'd1)                    dbg_q[19] <= 1'b1;
+        if (joy_p54 != 2'b11)                          dbg_q[20] <= 1'b1;
+        if (DMA_on)                                    dbg_q[21] <= 1'b1;
+        if (cart_rd && cart_do != 8'h00)               dbg_q[22] <= 1'b1;
+        if (cart_rd && cart_do != 8'hFF)               dbg_q[23] <= 1'b1;
+        if (lcd_on)                                    dbg_q[24] <= 1'b1;
+        dbg_q[25] <= lcd_on;
+        if (lcd_clkena)                                dbg_q[26] <= 1'b1;
+        if (lcd_vsync)                                 dbg_q[27] <= 1'b1;
+        if (lcd_clkena && lcd_data != 15'h7FFF)        dbg_q[28] <= 1'b1;
+        if (lcd_clkena && lcd_data == 15'h0000)        dbg_q[29] <= 1'b1;
+        if (lcd_mode == 2'd3)                          dbg_q[30] <= 1'b1;
+        if (lcd_mode == 2'd2)                          dbg_q[31] <= 1'b1;
+        if (lcd_vsync & ~dbg_vs_d) dbg_frames <= dbg_frames + 1'd1;
+        dbg_q[39:32] <= dbg_frames;
+        dbg_q[47:40] <= dbg_q[47:40] | ext_bus_addr[14:7];
+    end
+end
+always @(posedge clk_sys) begin
+    if (ce) dbg_ceclk <= dbg_ceclk + 1'd1;
+    ce_seen <= dbg_ceclk[3];
+end
+wire [47:0] dbg_bits = dbg_q;
+`else
+localparam DBG_ON = 1'b0;
+wire [47:0] dbg_bits = 48'd0;
+`endif
+
 // ================================================================ framebuffer
 wire        vs_tgl, line_req_tgl;
 wire  [7:0] line_req_no;
@@ -482,7 +557,7 @@ video_out_rc u_video (
     .line_req_tgl(line_req_tgl), .line_req_no(line_req_no), .vs_tgl(vs_tgl),
     .lb_addr(lb_raddr), .lb_q(lb_q),
     .osd_x(osd_x), .osd_y(osd_y), .osd_enable(osd_en), .osd_color(osd_color),
-    .isGBC(f_gbc), .dmg_pal(dmg_pal), .gbc_raw(~gbc_fix), .disp_mode(disp_mode), .osd_dim(osd_active)
+    .dbg_bits(dbg_bits), .dbg_on(DBG_ON), .isGBC(f_gbc), .dmg_pal(dmg_pal), .gbc_raw(~gbc_fix), .disp_mode(disp_mode), .osd_dim(osd_active)
 );
 
 wire [2:0] tmds;
