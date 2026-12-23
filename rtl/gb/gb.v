@@ -233,6 +233,7 @@ wire sel_key1 = isGBC && isGBC_mode && (cpu_addr == 16'hff4d); // KEY1 - CGB Mod
 wire sel_rp = isGBC && isGBC_mode && (cpu_addr == 16'hff56); //FF56 - RP - CGB Mode Only - Infrared Communications Port
 
 //HDMA can select from $0000 to $7ff0 or A000-DFF0
+wire hdma_rd; // Retrocade port change: declared ahead of its first use (Gowin makes an undriven implicit net otherwise)
 wire [15:0] hdma_source_addr;
 wire hdma_sel_rom = !hdma_source_addr[15];                  // lower 32k are rom
 wire hdma_sel_cram = hdma_source_addr[15:13] == 3'b101;     // 8k cart ram at $a000
@@ -828,8 +829,10 @@ video video (
 // total 8k/16k (CGB) vram from $8000 to $9fff
 wire cpu_wr_vram = sel_vram && !cpu_wr_n && vram_cpu_allow;
 
-wire hdma_rd;
 
+// Gowin: a net used before its declaration is an undriven implicit net, so declare ahead (Retrocade port change)
+wire hdma_read_wram_bus;
+wire hdma_read_ext_bus;
 wire [7:0] vram_di = (hdma_read_wram_bus) ? wram_do :
                         (hdma_read_ext_bus) ? ext_bus_di :
                         cpu_do;
@@ -838,11 +841,22 @@ wire vram_wren  = video_rd ? 1'b0 : !vram_bank && ((hdma_rd & isGBC & ~phi_2m) |
 wire vram1_wren = video_rd ? 1'b0 :  vram_bank && ((hdma_rd & isGBC & ~phi_2m) | cpu_wr_vram);
 
 wire [15:0] hdma_target_addr;
+`ifdef RC_VA_A
+wire [12:0] vram_addr = video_rd?video_addr:cpu_addr[12:0];
+`elsif RC_VA_B
+wire [12:0] vram_addr = video_rd?video_addr:(dma_rd&&dma_sel_vram)?dma_addr[12:0]:cpu_addr[12:0];
+`elsif RC_VA_C
+wire [12:0] vram_addr = video_rd?video_addr:(hdma_rd&&isGBC)?hdma_target_addr[12:0]:cpu_addr[12:0];
+`else
 wire [12:0] vram_addr = video_rd?video_addr:(hdma_rd&&isGBC)?hdma_target_addr[12:0]:(dma_rd&&dma_sel_vram)?dma_addr[12:0]:cpu_addr[12:0];
+`endif
 
 wire [7:0] Savestate_RAMReadData_VRAM0, Savestate_RAMReadData_VRAM1;
 
-dpram #(.addr_width(13), .shared_snapshot_port(1)) vram0 (
+`ifdef RC_STUB_VRAM0
+assign vram_do = 8'd0; assign Savestate_RAMReadData_VRAM0 = 8'd0;
+`else
+dpram #(.addr_width(13), .shared_snapshot_port(1), .inst_id(1)) vram0 (
 	.clock_a   (clk_sys  ), .clken_a (ce_cpu),
 	.address_a (vram_addr),
 	.wren_a    (vram_wren),
@@ -856,9 +870,13 @@ dpram #(.addr_width(13), .shared_snapshot_port(1)) vram0 (
 	.data_b    (Savestate_RAMWriteData[7:0]),
 	.q_b       (Savestate_RAMReadData_VRAM0)
 );
+`endif
 
 //separate 8k for vbank1 for gbc because of BG reads
-dpram #(.addr_width(13), .shared_snapshot_port(1)) vram1 (
+`ifdef RC_STUB_VRAM1
+assign vram1_do = 8'd0; assign Savestate_RAMReadData_VRAM1 = 8'd0;
+`else
+dpram #(.addr_width(13), .shared_snapshot_port(1), .inst_id(2)) vram1 (
 	.clock_a   (clk_sys   ), .clken_a (ce_cpu),
 	.address_a (vram_addr ),
 	.wren_a    (vram1_wren),
@@ -872,6 +890,7 @@ dpram #(.addr_width(13), .shared_snapshot_port(1)) vram1 (
 	.data_b    (Savestate_RAMWriteData[7:0]),
 	.q_b       (Savestate_RAMReadData_VRAM1)
 );
+`endif
 
 reg state_vram_bank;
 always @(posedge clk_sys) state_vram_bank <= Savestate_RAMAddr[13];
@@ -953,7 +972,7 @@ dpram_blk #(7) zpram (
 // --------------------------------------------------------------------
 
 // Separate WRAM bus on GBC.
-wire hdma_read_wram_bus = (isGBC & hdma_rd & hdma_sel_wram);
+assign hdma_read_wram_bus = (isGBC & hdma_rd & hdma_sel_wram);
 wire dma_read_wram_bus = (dma_rd & dma_sel_wram);
 
 wire wram_wren = ~isGBC ? (ext_bus_wram_sel & ext_bus_wr) :
@@ -969,7 +988,10 @@ wire [2:0] wram_bank_o = (!wram_bank ? 3'd1 : wram_bank);
 wire [14:0] wram_addr = (wram_addr_i[12]) ? { wram_bank_o, wram_addr_i[11:0] }  // bank 1-7 $D000-DFFF
                                           : {        3'd0, wram_addr_i[11:0] }; // bank 0   $C000-CFFF
 
-dpram #(.addr_width(15), .shared_snapshot_port(1)) wram (
+`ifdef RC_STUB_WRAM
+assign wram_do = 8'd0; assign Savestate_RAMReadData_WRAM = 8'd0;
+`else
+dpram #(.addr_width(15), .shared_snapshot_port(1), .inst_id(3)) wram (
 	.clock_a   (clk_sys), .clken_a (ce_cpu),
 	.address_a (wram_addr),
 	.wren_a    (wram_wren),
@@ -983,6 +1005,7 @@ dpram #(.addr_width(15), .shared_snapshot_port(1)) wram (
 	.data_b    (Savestate_RAMWriteData[7:0]),
 	.q_b       (Savestate_RAMReadData_WRAM)
 );
+`endif
 
 //GBC WRAM banking
 assign SS_Top_BACK[2:0] = wram_bank;
@@ -1099,7 +1122,7 @@ end
 
 assign cart_di = cpu_do;
 
-wire hdma_read_ext_bus = (isGBC & hdma_rd & hdma_sel_ext_bus);
+assign hdma_read_ext_bus = (isGBC & hdma_rd & hdma_sel_ext_bus);
 wire dma_read_ext_bus = (dma_rd & dma_sel_ext_bus);
 
 assign nCS = ~( hdma_read_ext_bus ? hdma_sel_cram : dma_read_ext_bus ? dma_sel_ext_ram : (sel_cram | sel_wram) );

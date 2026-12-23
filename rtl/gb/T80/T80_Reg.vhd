@@ -98,6 +98,10 @@ architecture rtl of T80_Reg is
 	type Register_Image is array (natural range <>) of std_logic_vector(7 downto 0);
 	signal      RegsH   : Register_Image(0 to 7);
 	signal      RegsL   : Register_Image(0 to 7);
+	-- Retrocade port change: keep the register file in flip-flops (Gowin RAM inference fails on it)
+	attribute syn_ramstyle : string;
+	attribute syn_ramstyle of RegsH : signal is "registers";
+	attribute syn_ramstyle of RegsL : signal is "registers";
 
 	-- savestates
 	signal SS_REGS      : std_logic_vector(REG_SAVESTATE_CPUREGS.upper downto REG_SAVESTATE_CPUREGS.lower);

@@ -148,6 +148,9 @@ wire flush_req = (osd_active & ~osd_active_d) | (menu_reset & ~menu_reset_d);
 wire dl_ack, dl_rvalid;
 wire [15:0] dl_rdata;
 
+`ifdef RC_NO_SAVE
+assign sv_busy=0, sv_active=0, sv_rd=0, sv_wr=0, sv_sector=0, sv_dl_req=0, sv_dl_we=0, sv_dl_addr=0, sv_dl_wdata=0, sv_dl_be=0, sd_inbyte=0;
+`else
 gb_save save (
     .clk(clk_sys), .resetn(sys_resetn),
     .cart_mounted(sd_mounted[0]), .cart_loaded(feed_done),
@@ -159,6 +162,7 @@ gb_save save (
     .dl_req(sv_dl_req), .dl_we(sv_dl_we), .dl_addr(sv_dl_addr), .dl_wdata(sv_dl_wdata), .dl_be(sv_dl_be),
     .dl_ack(dl_ack), .dl_rdata(dl_rdata), .dl_rvalid(dl_rvalid)
 );
+`endif
 
 assign sd_rstart  = {6'd0, sv_rd, fd_rd};
 assign sd_wstart  = {6'd0, sv_wr, 1'b0};
@@ -203,6 +207,8 @@ always @(posedge clk_sys) if (gb_reset) isGBC <= (sys_model == 2'd1) | ((sys_mod
 // pads: both USB pads play player 1. Companion's button order: joy[8] = A, joy[0] = B (and left stick click),
 // joy[1] = X, joy[3] / joy[9] = Start (joy[9] is the right stick click: the same Start workaround as the NES port),
 // joy[2] = Select; joy[7:4] = right, left, down, up.
+reg isGBC_q = 0;
+always @(posedge clk_sys) isGBC_q <= isGBC;
 wire [11:0] pad = joy1 | joy2;
 wire a_btn = pad[8];
 wire b_btn = pad[0] | pad[1];
@@ -233,21 +239,44 @@ wire [16:0] cram_addr;
 wire  [7:0] sdram_cart_dout;
 
 `ifndef RC_NO_CORE
+`ifdef RC_NO_GB
+assign ext_bus_addr=0, ext_bus_a15=0, cart_rd=0, cart_wr=0, cart_di=0, nCS=1, sdram_rd=1, audio_l=0, audio_r=0, audio_channels=0,
+       lcd_clkena=0, lcd_data=0, lcd_data_gb=0, lcd_mode=0, lcd_on=0, lcd_vsync=0, joy_p54=0, speed=0, DMA_on=0, ss_ext_din=0, ss_ext_adr=0, ss_ext_wren=0, ss_ext_rst=0;
+`else
 gb u_gb (
     .reset(gb_reset),
     .clk_sys(clk_sys), .ce(ce), .ce_n(ce_n), .ce_2x(ce_2x),
-    .joystick(8'd0), .isGBC(isGBC), .real_cgb_boot(1'b0), .isSGB(1'b0), .extra_spr_en(1'b0),
+    .joystick(8'd0),
+`ifdef RC_C_GBC
+    .isGBC(1'b0),
+`elsif RC_C_GBC1
+    .isGBC(1'b1),
+`elsif RC_GBC_Q
+    .isGBC(isGBC_q),
+`else
+    .isGBC(isGBC),
+`endif .real_cgb_boot(1'b0), .isSGB(1'b0), .extra_spr_en(1'b0),
     .ext_bus_addr(ext_bus_addr), .ext_bus_a15(ext_bus_a15),
     .cart_rd(cart_rd), .cart_wr(cart_wr), .cart_do(cart_do), .cart_di(cart_di), .cart_oe(cart_oe),
     .nCS(nCS), .PHI(), .sdram_rd(sdram_rd),
     .cgb_boot_download(1'b0), .dmg_boot_download(1'b0), .sgb_boot_download(1'b0),
     .ioctl_wr(1'b0), .ioctl_addr(25'd0), .ioctl_dout(16'd0),
-    .boot_gba_en(1'b0), .fast_boot_en(fast_boot),
+    .boot_gba_en(1'b0),
+`ifdef RC_C_FAST
+    .fast_boot_en(1'b0),
+`else
+    .fast_boot_en(fast_boot),
+`endif
     .audio_l(audio_l), .audio_r(audio_r), .audio_channels(audio_channels), .audio_no_pops(1'b0),
     .megaduck(1'b0),
     .lcd_clkena(lcd_clkena), .lcd_data(lcd_data), .lcd_data_gb(lcd_data_gb),
     .lcd_mode(lcd_mode), .lcd_on(lcd_on), .lcd_vsync(lcd_vsync),
-    .joy_p54(joy_p54), .joy_din(joy_din),
+    .joy_p54(joy_p54),
+`ifdef RC_C_JOY
+    .joy_din(4'hF),
+`else
+    .joy_din(joy_din),
+`endif
     .speed(speed), .DMA_on(DMA_on),
     .gg_reset(1'b0), .gg_en(1'b0), .gg_code(129'd0), .gg_available(),
     .sc_int_clock2(), .serial_clk_in(1'b1), .serial_clk_out(), .serial_data_in(1'b1), .serial_data_out(),
@@ -263,6 +292,7 @@ gb u_gb (
     .SAVE_out_be(), .SAVE_out_done(1'b0),
     .rewind_on(1'b0), .rewind_active(1'b0)
 );
+`endif
 
 reg ce_32k;
 reg [9:0] ce_32k_div;
@@ -271,6 +301,9 @@ always @(posedge clk_sys) begin
     ce_32k <= !ce_32k_div;
 end
 
+`ifdef RC_NO_CART
+assign mbc_addr=0, is_cram_addr=0, cram_rd=0, cram_wr=0, cram_addr=0, dn_write=0, ioctl_wait=0, has_save=0, isGBC_game=0, cart_do=0, cart_oe=0, ss_ext_dout=0;
+`else
 cart_top u_cart (
     .reset(gb_reset),
     .clk_sys(clk_sys), .ce_cpu(ce), .ce_cpu2x(ce_2x), .speed(speed),
@@ -295,6 +328,7 @@ cart_top u_cart (
     .Savestate_CRAMAddr(20'd0), .Savestate_CRAMRWrEn(1'b0), .Savestate_CRAMWriteData(16'd0), .Savestate_CRAM_Q(),
     .rumbling()
 );
+`endif
 `else
 // no core: only the SDRAM, the Companion link and the video path (HDMI test build)
 assign sdram_rd = 1'b1; assign dn_write = 1'b0; assign ioctl_wait = 1'b0; assign has_save = 1'b0;
@@ -364,7 +398,11 @@ wire pt_clkena = (pt_x < 9'd160) && pt_vis;
 wire pt_vsync  = (pt_y == 9'd0);
 wire [1:0] pt_mode = (pt_vis) ? 2'd0 : 2'd1;
 
+`ifdef RC_GB_NOLCD
+wire pat = 1'b1;
+`else
 wire pat = ~rom_present;
+`endif
 wire        f_clkena = pat ? pt_clkena : lcd_clkena;
 wire [14:0] f_data   = pat ? pt_pix    : lcd_data;
 wire  [1:0] f_mode   = pat ? pt_mode   : lcd_mode;

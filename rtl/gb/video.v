@@ -89,6 +89,16 @@ module video (
 	output [63:0] SaveStateBus_Dout
 );
 
+// Gowin: nets used before their declaration become undriven implicit nets, so they are declared here (Retrocade port change)
+wire [7:0] palette_cpu_data;
+wire [14:0] palette_pixel_data;
+wire [7:0] spr_extra_tile[0:1];
+wire [3:0] spr_extra_index;
+wire tile_obj_extra_rd;
+reg win_first_fetch;
+reg [2:0] bg_shift_cnt;
+
+
 // savestates
 localparam SAVESTATE_MODULES    = 3;
 wire [63:0] SaveStateBus_wired_or[0:SAVESTATE_MODULES-1];
@@ -517,7 +527,6 @@ assign cpu_do =
 
 reg [7:0] pcnt;
 reg bg_first_fetch_done;
-reg win_first_fetch;
 reg bg_scroll_done;
 
 wire bg_paused = ~bg_first_fetch_done | win_first_fetch | sprite_found | mode3_end;
@@ -752,7 +761,6 @@ reg [2:0] sprite_fetch_cycle;
 assign bg_fetch_done = (bg_fetch_cycle >= 3'd5);
 wire sprite_fetch_done = (sprite_found && sprite_fetch_cycle >= 3'd5);
 
-reg [2:0] bg_shift_cnt;
 
 wire bg_shift_end = &bg_shift_cnt;
 
@@ -786,12 +794,10 @@ always @(*) begin
 	end
 end
 
-wire [7:0] spr_extra_tile[0:1];
 wire [7:0] spr_extra_tile0_w, spr_extra_tile1_w;   // ports go to plain wires (Verilator: no tristate on array elements)
 assign spr_extra_tile[0] = spr_extra_tile0_w;
 assign spr_extra_tile[1] = spr_extra_tile1_w;
 wire [2:0] spr_extra_cgb_pal;
-wire [3:0] spr_extra_index;
 wire spr_extra_pal;
 wire spr_extra_prio;
 wire spr_extra_found;
@@ -962,7 +968,6 @@ wire tile_map_sel = window_ena?lcdc_win_tile_map_sel:lcdc_bg_tile_map_sel;
 //GBC: check if flipped y
 wire [2:0] tile_line_flip = (isGBC && isGBC_mode && bg_tile_attr_new[6]) ? ~tile_line : tile_line;
 
-wire tile_obj_extra_rd;
 wire [11:0] sprite_extra_addr;
 
 assign vram_addr =
@@ -1087,28 +1092,44 @@ wire [2:0] spr_cgb_pal_out = {spr_cgb_pal_shift[2][7], spr_cgb_pal_shift[1][7], 
 wire [4:0] obj_palette_index = isGBC_mode ? {spr_cgb_pal_out, sprite_pixel_data} : {sprite_pixel_cmap, obp_data};
 wire [5:0] pixel_palette_addr = sprite_pixel_visible ? {1'b1, obj_palette_index} : {1'b0, bg_palette_index};
 
-wire [7:0] palette_cpu_data;
-wire [14:0] palette_pixel_data;
 wire palette_obj = cpu_addr[1];
 wire [6:0] palette_cpu_addr = palette_obj ? {1'b1, obpi} : {1'b0, bgpi};
 wire palette_cpu_write = !reset && ce_cpu && cpu_sel_reg && cpu_wr && isGBC && isGBC_mode &&
                          vram_cpu_allow && (cpu_addr == 8'h69 || cpu_addr == 8'h6B);
 
+`ifdef RC_PAL_NOCPU
+assign palette_cpu_data = 8'd0;
+`endif
+`ifdef RC_PAL_NOPIX
+assign palette_pixel_data = 15'd0;
+`endif
+`ifdef RC_STUB_PAL
+assign palette_cpu_data = 8'd0; assign palette_pixel_data = 15'd0; assign Savestate_PaletteReadData = 8'd0;
+`else
 cgb_palette palettes (
     .clk(clk),
     .clear(SaveStateBus_rst),
     .cpu_addr(palette_cpu_addr),
     .cpu_data(cpu_di),
     .cpu_write(palette_cpu_write),
+`ifdef RC_PAL_NOCPU
+    .cpu_q(),
+`else
     .cpu_q(palette_cpu_data),
+`endif
     .pixel_addr(pixel_palette_addr),
+`ifdef RC_PAL_NOPIX
+    .pixel_q(),
+`else
     .pixel_q(palette_pixel_data),
+`endif
     .snapshot_active(Savestate_OAMActive),
     .snapshot_addr(Savestate_PaletteAddr),
     .snapshot_data(Savestate_OAMRAMWriteData),
     .snapshot_write(Savestate_PaletteWrite),
     .snapshot_q(Savestate_PaletteReadData)
 );
+`endif
 
 wire lcd_clk = (~pcnt_paused & (pcnt >= 8)) | (~mode3_end_l & mode3_end);
 

@@ -4,12 +4,7 @@
 set_device GW2A-LV18PG256C8/I7 -device_version C
 
 foreach f {
-  rtl/retrocade/gb_retrocade_top.sv rtl/retrocade/sdram16.sv rtl/retrocade/video_out_rc.sv
-  rtl/retrocade/pll_gb_rc.v rtl/retrocade/pll_hdmi_rc.v
-  rtl/retrocade/companion_gb.v rtl/retrocade/gb_rom_feeder.sv rtl/retrocade/gb_save.sv
-  rtl/retrocade/companion/mcu_spi.v rtl/retrocade/companion/sysctrl_gb.v rtl/retrocade/companion/hid.v
-  rtl/retrocade/companion/osd_u8g2.v rtl/retrocade/companion/sd_card.v rtl/retrocade/companion/sd_rw.v
-  rtl/retrocade/companion/sdcmd_ctrl.v rtl/retrocade/companion/sector_dpram.v
+  rtl/retrocade/gb_retrocade_top.sv
   rtl/gb_port/gb_stubs.v rtl/gb_port/gb_rams.sv
   rtl/gb/gb.v rtl/gb/video.v rtl/gb/cgb_palette.sv rtl/gb/sprites.v rtl/gb/sprites_extra.v
   rtl/gb/sprites_extra_store.v rtl/gb/timer.v rtl/gb/hdma.v rtl/gb/link.v rtl/gb/cart.v
@@ -23,14 +18,24 @@ foreach f {
   rtl/hdmi/source_product_description_info_frame.sv rtl/hdmi/tmds_channel.sv
   rtl/sys/ce_gen.sv rtl/sys/fb_writer.sv rtl/sys/memsys.sv rtl/sys/audio_out.sv
   rtl/video/gb_color.sv
+  rtl/retrocade/sdram16.sv rtl/retrocade/video_out_rc.sv
+  rtl/retrocade/pll_gb_rc.v rtl/retrocade/pll_hdmi_rc.v
+  rtl/retrocade/companion_gb.v rtl/retrocade/gb_rom_feeder.sv rtl/retrocade/gb_save.sv
+  rtl/retrocade/companion/mcu_spi.v rtl/retrocade/companion/sysctrl_gb.v rtl/retrocade/companion/hid.v
+  rtl/retrocade/companion/osd_u8g2.v rtl/retrocade/companion/sd_card.v rtl/retrocade/companion/sd_rw.v
+  rtl/retrocade/companion/sdcmd_ctrl.v rtl/retrocade/companion/sector_dpram.v
 } { add_file -type verilog $f }
 
-# original VHDL (order matters: packages first)
-foreach f {
-  rtl/gb/bus_savestates.vhd rtl/gb/reg_savestates.vhd
-  rtl/gb/T80/T80_Pack.vhd rtl/gb/T80/T80_ALU.vhd rtl/gb/T80/T80_MCode.vhd rtl/gb/T80/T80_Reg.vhd
-  rtl/gb/T80/T80.vhd rtl/gb/T80/GBse.vhd rtl/gb/gbc_snd.vhd
-} { add_file -type vhdl $f }
+# T80 (GBse) and gbc_snd: GHDL-generated Verilog netlists (RC_GHDL=1) or the original VHDL (order matters: packages first)
+if {[info exists ::env(RC_GHDL)]} {
+  foreach f {rtl/gen/GBse.v rtl/gen/gbc_snd.v} { add_file -type verilog $f }
+} else {
+  foreach f {
+    rtl/gb/bus_savestates.vhd rtl/gb/reg_savestates.vhd
+    rtl/gb/T80/T80_Pack.vhd rtl/gb/T80/T80_ALU.vhd rtl/gb/T80/T80_MCode.vhd rtl/gb/T80/T80_Reg.vhd
+    rtl/gb/T80/T80.vhd rtl/gb/T80/GBse.vhd rtl/gb/gbc_snd.vhd
+  } { add_file -type vhdl $f }
+}
 
 add_file -type cst rtl/retrocade/retrocade.cst
 add_file -type sdc rtl/retrocade/retrocade.sdc
@@ -43,6 +48,9 @@ if {[info exists ::env(RC_NO_CORE)]} {
   set_option -output_base_name gb_retrocade_pattern
 } else {
   puts $fh "// full core"
+  if {[info exists ::env(RC_REAL_ID)]} { puts $fh "`define RC_REAL_ID $::env(RC_REAL_ID)" } else { puts $fh "`define RC_REAL_ID 0" }
+  foreach v {RC_NO_GB RC_NO_CART RC_GB_NOLCD RC_C_GBC RC_C_FAST RC_C_JOY RC_GBC_Q RC_C_GBC1 RC_STUB_PAL RC_STUB_VRAM1 RC_STUB_WRAM RC_STUB_BOOT RC_PAL_NOCPU RC_PAL_NOPIX RC_STUBRAM_ALL RC_STUB_VRAM0 RC_STUB_OAM RC_VA_A RC_VA_B RC_VA_C} { if {[info exists ::env($v)]} { puts $fh "`define $v" } }
+  if {[info exists ::env(RC_NO_SAVE)]} { puts $fh "`define RC_NO_SAVE" }
   set_option -output_base_name gb_retrocade
 }
 close $fh
@@ -59,4 +67,6 @@ set_option -use_i2c_as_gpio 1
 set_option -use_cpu_as_gpio 1
 set_option -use_sspi_as_gpio 1
 set_option -place_option 2
-run all
+set_option -show_all_warn 1
+set_option -print_all_synthesis_warning 1
+if {[info exists ::env(RC_SYN_ONLY)]} { run syn } else { run all }

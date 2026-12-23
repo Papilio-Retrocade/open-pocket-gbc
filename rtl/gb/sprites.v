@@ -102,7 +102,10 @@ assign oam_do = ~valid_oam_addr ? 8'd0 : (oam_addr_in[0] ? oam_h_q : oam_l_q);
 
 wire [7:0] Savestate_OAMRAMReadDataL, Savestate_OAMRAMReadDataH;
 
-dpram #(.addr_width(7), .shared_snapshot_port(1)) oam_data_l (
+`ifdef RC_STUB_OAM
+assign oam_l_q = 8'd0; assign oam_h_q = 8'd0; assign Savestate_OAMRAMReadDataL = 8'd0; assign Savestate_OAMRAMReadDataH = 8'd0;
+`else
+dpram #(.addr_width(7), .shared_snapshot_port(1), .inst_id(4)) oam_data_l (
 	.clock_a   (clk      ),
 	.address_a (oam_addr[7:1]),
 	.wren_a    (ce_cpu && oam_wr && valid_oam_addr && ~oam_addr_in[0]),
@@ -117,7 +120,7 @@ dpram #(.addr_width(7), .shared_snapshot_port(1)) oam_data_l (
 	.q_b       (Savestate_OAMRAMReadDataL)
 );
 
-dpram #(.addr_width(7), .shared_snapshot_port(1)) oam_data_h (
+dpram #(.addr_width(7), .shared_snapshot_port(1), .inst_id(5)) oam_data_h (
 	.clock_a   (clk      ),
 	.address_a (oam_addr[7:1] ),
 	.wren_a    (ce_cpu && oam_wr && valid_oam_addr && oam_addr_in[0]),
@@ -131,6 +134,7 @@ dpram #(.addr_width(7), .shared_snapshot_port(1)) oam_data_h (
 	.data_b    (Savestate_OAMRAMWriteData),
 	.q_b       (Savestate_OAMRAMReadDataH)
 );
+`endif
 
 reg Savestate_OAMRAMAddr0_d;
 always @(posedge clk) begin
@@ -140,8 +144,10 @@ end
 assign Savestate_OAMRAMReadData = Savestate_OAMRAMAddr0_d ? Savestate_OAMRAMReadDataH : Savestate_OAMRAMReadDataL;
 
 reg [7:0] sprite_x[0:SPRITES_PER_LINE-1];
-reg [3:0] sprite_y[0:SPRITES_PER_LINE-1];
-reg [5:0] sprite_no[0:SPRITES_PER_LINE-1];
+// Retrocade port change: Gowin turned these two arrays into RAMs (an array reset in a loop is not a RAM), so they
+// are flat registers here. sprite_y_f / sprite_no_f hold SPRITES_PER_LINE entries of 4 / 6 bits.
+reg [4*SPRITES_PER_LINE-1:0] sprite_y_f;
+reg [6*SPRITES_PER_LINE-1:0] sprite_no_f;
 
 // OAM evaluation. Get the first 10 sprites on the current line.
 reg [5:0] spr_index, spr_index_d; // 40 sprites
@@ -170,7 +176,7 @@ always @(posedge clk) begin
 			oam_eval_en <= oam_eval_reset ? 1'b1 : 1'b0; // OAM evaluation does not run on the first line after enabling the lcd
 			for (spr_i=0; spr_i < SPRITES_PER_LINE; spr_i=spr_i+1) begin
 				sprite_x[spr_i] <= 8'hFF;
-				sprite_no[spr_i] <= 6'd0;
+				sprite_no_f[spr_i*6 +: 6] <= 6'd0;
 			end
 		end else begin
 
@@ -184,9 +190,9 @@ always @(posedge clk) begin
 
 			oam_eval_clk_d <= oam_eval_clk;
 			if (sprite_save & (sprite_cnt < SPRITES_PER_LINE)) begin
-				sprite_no[sprite_cnt] <= spr_index_d;
+				sprite_no_f[sprite_cnt*6 +: 6] <= spr_index_d;
 				sprite_x[sprite_cnt] <= sprite_x_attr;
-				sprite_y[sprite_cnt] <= v_cnt[3:0] - tile_index_y[3:0];
+				sprite_y_f[sprite_cnt*4 +: 4] <= v_cnt[3:0] - tile_index_y[3:0];
 				sprite_cnt <= sprite_cnt + 1'b1;
 			end
 
@@ -252,9 +258,9 @@ wire [3:0] active_sprite =
 assign sprite_index = active_sprite;
 assign sprite_attr = oam_eval_extra ? spr_extra_fetch_attr : sprite_x_attr;
 
-assign oam_fetch_addr = sprite_no[active_sprite];
+assign oam_fetch_addr = sprite_no_f[active_sprite*6 +: 6];
 
-assign fetch_row = sprite_attr[6] ? ~sprite_y[active_sprite] : sprite_y[active_sprite];
+assign fetch_row = sprite_attr[6] ? ~sprite_y_f[active_sprite*4 +: 4] : sprite_y_f[active_sprite*4 +: 4];
 
 assign sprite_addr = size16 ? {tile_index_y[7:1],fetch_row} : {tile_index_y,fetch_row[2:0]};
 

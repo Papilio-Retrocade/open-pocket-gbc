@@ -111,6 +111,26 @@ wire mbc_ram_enable, mbc_battery;
 wire mbc_cram_wr;
 wire [7:0] mbc_cram_wr_do;
 
+// Gowin treats a net used before its declaration as an undriven implicit 1-bit net,
+// so these are declared here and assigned further down (Retrocade port change).
+wire [3:0] ram_mask;
+wire [7:0] cram_q;
+wire mbc1;
+wire mbc2;
+wire mbc3;
+wire mbc30;
+wire mbc5;
+wire mbc6;
+wire mbc7;
+wire rocket;
+wire megaduck_en;
+wire gb_camera;
+wire tama;
+wire HuC3;
+wire HuC1;
+wire wisdom_tree;
+wire mani161;
+
 mappers mappers (
 	.reset ( reset ),
 	.clk_sys   ( clk_sys ),
@@ -206,7 +226,7 @@ reg [7:0] cart_old_licensee;
 reg [15:0] cart_logo_data[0:7];
 
 // RAM size
-wire [3:0] ram_mask =                  // 0 - no ram
+assign ram_mask =                  // 0 - no ram
 	   (ram_size == 1)?4'b0000:   // 1 - 2k, 1 bank
 	   (ram_size == 2)?4'b0000:   // 2 - 8k, 1 bank
 	   (ram_size == 3)?4'b0011:   // 3 - 32k, 4 banks
@@ -233,30 +253,30 @@ wire [8:0] rom_mask =
 
 reg [8:0] rom_mask; // get mask from file size
 
-wire mbc1 = (mapper_sel_r == 3'd3) || (cart_mbc_type == 1) || (cart_mbc_type == 2) || (cart_mbc_type == 3);
-wire mbc2 = (cart_mbc_type == 5) || (cart_mbc_type == 6);
+assign mbc1 = (mapper_sel_r == 3'd3) || (cart_mbc_type == 1) || (cart_mbc_type == 2) || (cart_mbc_type == 3);
+assign mbc2 = (cart_mbc_type == 5) || (cart_mbc_type == 6);
 //wire mmm01 = (cart_mbc_type == 11) || (cart_mbc_type == 12) || (cart_mbc_type == 13) || (cart_mbc_type == 14);
-wire mbc3 = (mapper_sel_r == 3'd4) || (cart_mbc_type == 15) || (cart_mbc_type == 16) || (cart_mbc_type == 17) || (cart_mbc_type == 18) || (cart_mbc_type == 19);
-wire mbc30 = mbc3 && ( (cart_rom_size == 7) || (ram_size == 5) );
+assign mbc3 = (mapper_sel_r == 3'd4) || (cart_mbc_type == 15) || (cart_mbc_type == 16) || (cart_mbc_type == 17) || (cart_mbc_type == 18) || (cart_mbc_type == 19);
+assign mbc30 = mbc3 && ( (cart_rom_size == 7) || (ram_size == 5) );
 //wire mbc4 = (cart_mbc_type == 21) || (cart_mbc_type == 22) || (cart_mbc_type == 23);
-wire mbc5 = (cart_mbc_type == 25) || (cart_mbc_type == 26) || (cart_mbc_type == 27) || (cart_mbc_type == 28) || (cart_mbc_type == 29) || (cart_mbc_type == 30);
-wire mbc6 = (cart_mbc_type == 32);
-wire mbc7 = (cart_mbc_type == 34);
-wire rocket = (cart_mbc_type == 151) || (cart_mbc_type == 153);
-wire megaduck_en = (cart_mbc_type == 250); // Use a wire to ensure enable is low while loading
+assign mbc5 = (cart_mbc_type == 25) || (cart_mbc_type == 26) || (cart_mbc_type == 27) || (cart_mbc_type == 28) || (cart_mbc_type == 29) || (cart_mbc_type == 30);
+assign mbc6 = (cart_mbc_type == 32);
+assign mbc7 = (cart_mbc_type == 34);
+assign rocket = (cart_mbc_type == 151) || (cart_mbc_type == 153);
+assign megaduck_en = (cart_mbc_type == 250); // Use a wire to ensure enable is low while loading
 wire duck_md0_cart = megaduck_en && duck_md0_mode;
 
 // MD0 system ROM/laptop carts expose the 32KB external memory cart.
 assign ram_size = duck_md0_cart ? 8'd3 : cart_ram_size;
 
-wire gb_camera = (cart_mbc_type == 252);
-wire tama = (cart_mbc_type == 253);
+assign gb_camera = (cart_mbc_type == 252);
+assign tama = (cart_mbc_type == 253);
 
-wire HuC3 = (cart_mbc_type == 254);
-wire HuC1 = (cart_mbc_type == 255);
+assign HuC3 = (cart_mbc_type == 254);
+assign HuC1 = (cart_mbc_type == 255);
 
-wire wisdom_tree = (mapper_sel_r == 3'd1);
-wire mani161     = (mapper_sel_r == 3'd2);
+assign wisdom_tree = (mapper_sel_r == 3'd1);
+assign mani161 = (mapper_sel_r == 3'd2);
 
 wire has_rumble = (cart_mbc_type[7:2] == 6'b0001_11);
 wire cart_rumbling;
@@ -404,7 +424,7 @@ end
 assign cart_do = cart_do_r;
 
 wire [7:0] cram_q_h, cram_q_l;
-wire [7:0] cram_q = cram_addr[0] ? cram_q_h : cram_q_l;
+assign cram_q = cram_addr[0] ? cram_q_h : cram_q_l;
 
 assign is_cram_addr = ~nCS & ~cart_addr[14];
 assign cram_rd = cart_rd & is_cram_addr;

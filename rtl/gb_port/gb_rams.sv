@@ -11,7 +11,8 @@ module dpram #(
     parameter addr_width = 8,
     parameter data_width = 8,
     parameter mem_init_file = " ",
-    parameter shared_snapshot_port = 0
+    parameter shared_snapshot_port = 0,
+    parameter inst_id = 0
 ) (
     input                       clock_a,
     input                       clken_a = 1'b1,
@@ -36,18 +37,28 @@ module dpram #(
         assign q_b = q_a;
     end else begin
 `endif
+`ifdef RC_STUBRAM_ALL
+  if (inst_id != `RC_REAL_ID) begin
+    always @(posedge clock_a) if (clken_a) q_a <= wren_a ? data_a : data_a ^ {address_a[0], address_a[0], address_a[0], address_a[0], address_a[0], address_a[0], address_a[0], address_a[0]};
+  end else begin
+    reg [data_width-1:0] mem [0:(1<<addr_width)-1];
+    always @(posedge clock_a) begin
+        if (clken_a) begin
+            if (wren_a) mem[address_a] <= data_a;
+            q_a <= wren_a ? data_a : mem[address_a];
+        end
+    end
+  end
+`else
     reg [data_width-1:0] mem [0:(1<<addr_width)-1];
 
     always @(posedge clock_a) begin
         if (clken_a) begin
-            if (wren_a) begin
-                mem[address_a] <= data_a;
-                q_a <= data_a;
-            end else begin
-                q_a <= mem[address_a];
-            end
+            if (wren_a) mem[address_a] <= data_a;
+            q_a <= wren_a ? data_a : mem[address_a];
         end
     end
+`endif
 
 `ifdef SAVESTATES
     reg [data_width-1:0] state_q;
@@ -150,7 +161,11 @@ module boot_rom (
     input      [11:0] addr,
     output reg  [7:0] q
 );
+`ifdef RC_STUB_BOOT
+    always @(posedge clk) q <= addr[7:0];
+`else
     reg [7:0] rom [0:4095];
     initial $readmemh("rtl/gb_port/boot_rom.hex", rom);
     always @(posedge clk) q <= rom[addr];
+`endif
 endmodule
