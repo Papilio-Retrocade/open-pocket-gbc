@@ -49,7 +49,7 @@ if {[info exists ::env(RC_NO_CORE)]} {
 } else {
   puts $fh "// full core"
   if {[info exists ::env(RC_REAL_ID)]} { puts $fh "`define RC_REAL_ID $::env(RC_REAL_ID)" } else { puts $fh "`define RC_REAL_ID 0" }
-  foreach v {RC_NO_GB RC_NO_CART RC_GB_NOLCD RC_C_GBC RC_C_FAST RC_C_JOY RC_GBC_Q RC_C_GBC1 RC_STUB_PAL RC_STUB_VRAM1 RC_STUB_WRAM RC_STUB_BOOT RC_PAL_NOCPU RC_PAL_NOPIX RC_STUBRAM_ALL RC_STUB_VRAM0 RC_STUB_OAM RC_VA_A RC_VA_B RC_VA_C} { if {[info exists ::env($v)]} { puts $fh "`define $v" } }
+  foreach v {RC_NO_GB RC_NO_CART RC_GB_NOLCD RC_C_GBC RC_C_FAST RC_C_JOY RC_GBC_Q RC_C_GBC1 RC_STUB_PAL RC_STUB_VRAM1 RC_STUB_WRAM RC_STUB_BOOT RC_PAL_NOCPU RC_PAL_NOPIX RC_STUBRAM_ALL RC_STUB_VRAM0 RC_STUB_OAM RC_VA_A RC_VA_B RC_VA_C RC_NOEXTRA RC_VW_A RC_VW_B RC_VA_CPU RC_VD_CPU RC_VV0} { if {[info exists ::env($v)]} { puts $fh "`define $v" } }
   if {[info exists ::env(RC_NO_SAVE)]} { puts $fh "`define RC_NO_SAVE" }
   set_option -output_base_name gb_retrocade
 }

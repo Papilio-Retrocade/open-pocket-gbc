@@ -133,12 +133,17 @@ begin
 				RegsL(1) <= SS_REGS(15 downto  8);
 				RegsL(0) <= SS_REGS( 7 downto  0);
 			elsif CEN = '1' then
-				if WEH = '1' then
-					RegsH(to_integer(unsigned(AddrA))) <= DIH;
-				end if;
-				if WEL = '1' then
-					RegsL(to_integer(unsigned(AddrA))) <= DIL;
-				end if;
+				-- Retrocade port change: written entry by entry so Gowin keeps flip-flops instead of inferring a RAM
+				for i in 0 to 7 loop
+					if to_integer(unsigned(AddrA)) = i then
+						if WEH = '1' then
+							RegsH(i) <= DIH;
+						end if;
+						if WEL = '1' then
+							RegsL(i) <= DIL;
+						end if;
+					end if;
+				end loop;
 			end if;
 		end if;
 	end process;

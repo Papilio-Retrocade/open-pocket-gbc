@@ -798,7 +798,11 @@ video video (
 	.vram_cpu_allow ( vram_cpu_allow ),
 	.vram_rd     ( video_rd      ),
 	.vram_addr   ( video_addr    ),
+`ifdef RC_VV0
+	.vram_data   ( 8'd0          ),
+`else
 	.vram_data   ( vram_do       ),
+`endif
 	
 	// vram connection bank1 (GBC)
 	.vram1_data  ( vram1_do      ),
@@ -833,15 +837,33 @@ wire cpu_wr_vram = sel_vram && !cpu_wr_n && vram_cpu_allow;
 // Gowin: a net used before its declaration is an undriven implicit net, so declare ahead (Retrocade port change)
 wire hdma_read_wram_bus;
 wire hdma_read_ext_bus;
+`ifdef RC_VD_CPU
+wire [7:0] vram_di = cpu_do;
+`else
 wire [7:0] vram_di = (hdma_read_wram_bus) ? wram_do :
                         (hdma_read_ext_bus) ? ext_bus_di :
                         cpu_do;
+`endif
 
+`ifdef RC_VW_A
+wire vram_wren = cpu_wr_vram;
+`elsif RC_VW_B
+wire vram_wren = video_rd ? 1'b0 : cpu_wr_vram;
+`else
 wire vram_wren  = video_rd ? 1'b0 : !vram_bank && ((hdma_rd & isGBC & ~phi_2m) | cpu_wr_vram);
+`endif
+`ifdef RC_VW_A
+wire vram1_wren = 1'b0;
+`elsif RC_VW_B
+wire vram1_wren = 1'b0;
+`else
 wire vram1_wren = video_rd ? 1'b0 :  vram_bank && ((hdma_rd & isGBC & ~phi_2m) | cpu_wr_vram);
+`endif
 
 wire [15:0] hdma_target_addr;
-`ifdef RC_VA_A
+`ifdef RC_VA_CPU
+wire [12:0] vram_addr = cpu_addr[12:0];
+`elsif RC_VA_A
 wire [12:0] vram_addr = video_rd?video_addr:cpu_addr[12:0];
 `elsif RC_VA_B
 wire [12:0] vram_addr = video_rd?video_addr:(dma_rd&&dma_sel_vram)?dma_addr[12:0]:cpu_addr[12:0];

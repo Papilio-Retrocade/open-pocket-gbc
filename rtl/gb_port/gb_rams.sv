@@ -50,7 +50,7 @@ module dpram #(
     end
   end
 `else
-    reg [data_width-1:0] mem [0:(1<<addr_width)-1];
+    (* syn_ramstyle = "block_ram" *) reg [data_width-1:0] mem [0:(1<<addr_width)-1];
 
     always @(posedge clock_a) begin
         if (clken_a) begin

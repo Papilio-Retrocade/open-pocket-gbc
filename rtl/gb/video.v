@@ -969,6 +969,9 @@ wire tile_map_sel = window_ena?lcdc_win_tile_map_sel:lcdc_bg_tile_map_sel;
 wire [2:0] tile_line_flip = (isGBC && isGBC_mode && bg_tile_attr_new[6]) ? ~tile_line : tile_line;
 
 wire [11:0] sprite_extra_addr;
+`ifdef RC_NOEXTRA
+assign tile_obj_extra_rd = 1'b0; assign sprite_extra_addr = 12'd0;
+`endif
 
 assign vram_addr =
 	bg_tile_map_rd?{2'b11, tile_map_sel, bg_tile_map_addr}:
@@ -1012,8 +1015,13 @@ sprites sprites (
 	.extra_spr_en     ( extra_spr_en ),
 	.extra_wait       ( extra_wait   ),
 	.tile_data_in     ( spr_tile_data_in ),
+`ifdef RC_NOEXTRA
+	.extra_tile_fetch ( ),
+	.extra_tile_addr  ( ),
+`else
 	.extra_tile_fetch ( tile_obj_extra_rd ),
 	.extra_tile_addr  ( sprite_extra_addr ),
+`endif
 
 	.spr_extra_found  ( spr_extra_found ),
 	.spr_extra_tile0  ( spr_extra_tile0_w ),
@@ -1097,7 +1105,10 @@ wire [6:0] palette_cpu_addr = palette_obj ? {1'b1, obpi} : {1'b0, bgpi};
 wire palette_cpu_write = !reset && ce_cpu && cpu_sel_reg && cpu_wr && isGBC && isGBC_mode &&
                          vram_cpu_allow && (cpu_addr == 8'h69 || cpu_addr == 8'h6B);
 
-`ifdef RC_PAL_NOCPU
+// Retrocade port change: palette read-back through FF69/FF6B returns 0. With the read path present Gowin's RAM
+// inference stops with 'VLG_RAM Not find source pin' once the VRAM is live (cause not isolated). Define
+// RC_PAL_CPU_READ to restore it. Writes and the picture are not affected.
+`ifndef RC_PAL_CPU_READ
 assign palette_cpu_data = 8'd0;
 `endif
 `ifdef RC_PAL_NOPIX
@@ -1112,7 +1123,7 @@ cgb_palette palettes (
     .cpu_addr(palette_cpu_addr),
     .cpu_data(cpu_di),
     .cpu_write(palette_cpu_write),
-`ifdef RC_PAL_NOCPU
+`ifndef RC_PAL_CPU_READ
     .cpu_q(),
 `else
     .cpu_q(palette_cpu_data),
