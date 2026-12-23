@@ -19,12 +19,25 @@ foreach f {
   rtl/sys/ce_gen.sv rtl/sys/fb_writer.sv rtl/sys/memsys.sv rtl/sys/audio_out.sv
   rtl/video/gb_color.sv
   rtl/retrocade/sdram16.sv rtl/retrocade/video_out_rc.sv
-  rtl/retrocade/pll_gb_rc.v rtl/retrocade/pll_hdmi_rc.v
+  rtl/retrocade/pll_hdmi_rc.v
   rtl/retrocade/companion_gb.v rtl/retrocade/gb_rom_feeder.sv rtl/retrocade/gb_save.sv
   rtl/retrocade/companion/mcu_spi.v rtl/retrocade/companion/sysctrl_gb.v rtl/retrocade/companion/hid.v
   rtl/retrocade/companion/osd_u8g2.v rtl/retrocade/companion/sd_card.v rtl/retrocade/companion/sd_rw.v
   rtl/retrocade/companion/sdcmd_ctrl.v rtl/retrocade/companion/sector_dpram.v
 } { add_file -type verilog $f }
+
+# clk_sys PLL; SDRAM_PHASE=<0..337, step 22.5> overrides the 180 degree SDRAM clock phase (PSDA_SEL = steps of 22.5 degrees)
+if {[info exists ::env(SDRAM_PHASE)]} {
+  set step [expr {int($::env(SDRAM_PHASE) / 22.5)}]
+  set fh [open rtl/retrocade/pll_gb_rc.v r]; set pll [read $fh]; close $fh
+  set code [string cat [expr {($step>>3)&1}] [expr {($step>>2)&1}] [expr {($step>>1)&1}] [expr {$step&1}]]
+  set pll [string map [list {.PSDA_SEL("1011")} ".PSDA_SEL(\"$code\")"] $pll]
+  file mkdir impl
+  set fh [open impl/pll_gb_rc_phase.v w]; puts $fh $pll; close $fh
+  add_file -type verilog impl/pll_gb_rc_phase.v
+} else {
+  add_file -type verilog rtl/retrocade/pll_gb_rc.v
+}
 
 # T80 (GBse) and gbc_snd: GHDL-generated Verilog netlists (RC_GHDL=1) or the original VHDL (order matters: packages first)
 if {[info exists ::env(RC_GHDL)]} {
@@ -51,6 +64,7 @@ if {[info exists ::env(RC_NO_CORE)]} {
   if {[info exists ::env(RC_REAL_ID)]} { puts $fh "`define RC_REAL_ID $::env(RC_REAL_ID)" } else { puts $fh "`define RC_REAL_ID 0" }
   foreach v {RC_NO_GB RC_NO_CART RC_GB_NOLCD RC_C_GBC RC_C_FAST RC_C_JOY RC_GBC_Q RC_C_GBC1 RC_STUB_PAL RC_STUB_VRAM1 RC_STUB_WRAM RC_STUB_BOOT RC_PAL_NOCPU RC_PAL_NOPIX RC_STUBRAM_ALL RC_STUB_VRAM0 RC_STUB_OAM RC_VA_A RC_VA_B RC_VA_C RC_NOEXTRA RC_VW_A RC_VW_B RC_VA_CPU RC_VD_CPU RC_VV0 RC_DEBUG} { if {[info exists ::env($v)]} { puts $fh "`define $v" } }
   if {[info exists ::env(RC_NO_SAVE)]} { puts $fh "`define RC_NO_SAVE" }
+  if {[info exists ::env(RC_RDCAP)]} { puts $fh "`define RC_RDCAP $::env(RC_RDCAP)" }
   set_option -output_base_name gb_retrocade
 }
 close $fh

@@ -348,7 +348,11 @@ wire [31:0] lp_wdata, lp_rdata;
 wire  [3:0] lp_be;
 wire        gb_running = ~gb_reset & ~paused;
 
+`ifdef RC_RDCAP
+sdram16 #(.RD_CAPTURE(`RC_RDCAP)) u_sdram (
+`else
 sdram16 u_sdram (
+`endif
     .clk(clk_sys), .resetn(~sys_rst), .ready(sdram_ready),
     .cart_rd_strobe(sdram_rd & ~gb_reset), .cart_wr_strobe(cram_wr & ~gb_reset),
     .cart_addr(is_cram_addr ? (24'h800000 | {7'd0, cram_addr}) : {1'b0, mbc_addr}),

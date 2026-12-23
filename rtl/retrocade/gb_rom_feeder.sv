@@ -22,7 +22,7 @@ module gb_rom_feeder (
     // MiSTer ioctl download
     output reg        ioctl_wr,      // one clock pulse per 16-bit word
     output reg [24:0] ioctl_addr,    // byte address of the word
-    output     [15:0] ioctl_dout,
+    output reg [15:0] ioctl_dout,   // held stable from ioctl_wr until the next word is offered
     input             word_ready,    // the previous word has been stored (ioctl_wait low and the SDRAM write done)
     output reg        loading,       // high during the whole transfer; low after the last word was stored
     output reg        done_ok        // pulse when the file was transferred completely
@@ -42,7 +42,7 @@ always @(posedge clk) begin
     q_even <= sb_even[drain_addr];
     q_odd  <= sb_odd[drain_addr];
 end
-assign ioctl_dout = {q_odd, q_even};
+wire [15:0] drain_word = {q_odd, q_even};
 
 reg [23:0] bytes_left;      // bytes of the file not yet handed over
 reg [7:0]  words_in_sec;    // words of this sector not yet handed over, minus one
@@ -86,6 +86,9 @@ always @(posedge clk) begin
             if (word_ready) begin
                 ioctl_wr   <= 1'b1;
                 ioctl_addr <= base + {16'd0, drain_addr, 1'b0};
+                // cart_top raises dn_write on a CPU clock enable, up to 8 clk_sys cycles after ioctl_wr, and the top
+                // captures ioctl_dout then: the word must not change when the sector buffer steps on
+                ioctl_dout <= drain_word;
                 bytes_left <= (bytes_left > 24'd2) ? bytes_left - 24'd2 : 24'd0;
                 wait_cnt   <= 2'd0;
                 state      <= S_GAP;
