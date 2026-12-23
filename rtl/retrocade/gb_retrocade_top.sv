@@ -422,10 +422,16 @@ wire        fb_reset = sys_rst | ~sdram_ready | (rom_present & gb_reset);
 //  row 3 lcd:     lcd_on seen, lcd_on live, lcd_clkena seen, lcd_vsync seen, lcd_data != white seen, lcd_data == black seen, mode 3 seen, mode 2 seen
 //  row 4:         frame counter (lcd_vsync edges since the core left reset), bit 7 .. 0 left to right = bit 0 .. 7
 //  row 5:         ext_bus_addr[14:7] each seen set (how far the CPU reached into the cartridge)
+//  row 6: ROM byte read at $0143 (libbet: 80), row 7: at $014D (E4), row 8: at $0104 (CE)
+//  row 9: last cart fetch address [7:0], row 10: {a15, address [14:8]}, row 11: last fetch data
+//  row 12: cart fetch counter [19:12] (live), row 13: isGBC, speed, cram addr, save busy
 `ifdef RC_DEBUG
 localparam DBG_ON = 1'b1;
 reg ce_seen = 0;
-reg [47:0] dbg_q = 48'd0;
+reg [111:0] dbg_q = 112'd0;
+reg [19:0] dbg_rdcnt = 0;
+reg [14:0] dbg_lastaddr = 0;
+reg  [7:0] dbg_lastdata = 0;
 reg        dbg_vs_d = 0;
 reg [7:0]  dbg_frames = 0;
 reg [3:0]  dbg_ceclk = 0;
@@ -453,7 +459,9 @@ always @(posedge clk_sys) begin
     dbg_q[7] <= ~osd_active;
     if (gb_reset) begin
         dbg_q[47:16] <= 32'd0;
+        dbg_q[111:48] <= 64'd0;
         dbg_frames <= 8'd0;
+        dbg_rdcnt <= 20'd0;
     end else begin
         if (cart_rd)                                   dbg_q[16] <= 1'b1;
         if (~nCS)                                      dbg_q[17] <= 1'b1;
@@ -471,6 +479,22 @@ always @(posedge clk_sys) begin
         if (lcd_clkena && lcd_data == 15'h0000)        dbg_q[29] <= 1'b1;
         if (lcd_mode == 2'd3)                          dbg_q[30] <= 1'b1;
         if (lcd_mode == 2'd2)                          dbg_q[31] <= 1'b1;
+        if (cart_rd) begin
+            dbg_rdcnt <= dbg_rdcnt + 1'd1;
+            if (ext_bus_addr == 15'h0143 && !ext_bus_a15) dbg_q[55:48] <= cart_do;
+            if (ext_bus_addr == 15'h014D && !ext_bus_a15) dbg_q[63:56] <= cart_do;
+            if (ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[71:64] <= cart_do;
+            dbg_lastaddr <= ext_bus_addr;
+            dbg_lastdata <= cart_do;
+        end
+        dbg_q[79:72]   <= dbg_lastaddr[7:0];
+        dbg_q[87:80]   <= {ext_bus_a15, dbg_lastaddr[14:8]};
+        dbg_q[95:88]   <= dbg_lastdata;
+        dbg_q[103:96]  <= dbg_rdcnt[19:12];
+        dbg_q[104]     <= isGBC;
+        dbg_q[105]     <= speed;
+        dbg_q[106]     <= is_cram_addr;
+        dbg_q[107]     <= sv_busy;
         if (lcd_vsync & ~dbg_vs_d) dbg_frames <= dbg_frames + 1'd1;
         dbg_q[39:32] <= dbg_frames;
         dbg_q[47:40] <= dbg_q[47:40] | ext_bus_addr[14:7];
@@ -480,10 +504,10 @@ always @(posedge clk_sys) begin
     if (ce) dbg_ceclk <= dbg_ceclk + 1'd1;
     ce_seen <= dbg_ceclk[3];
 end
-wire [47:0] dbg_bits = dbg_q;
+wire [111:0] dbg_bits = dbg_q;
 `else
 localparam DBG_ON = 1'b0;
-wire [47:0] dbg_bits = 48'd0;
+wire [111:0] dbg_bits = 112'd0;
 `endif
 
 // ================================================================ framebuffer
