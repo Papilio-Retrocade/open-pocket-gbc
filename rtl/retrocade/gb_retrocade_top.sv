@@ -77,6 +77,7 @@ wire        menu_reset;
 wire  [1:0] sys_model, disp_mode;
 wire  [2:0] dmg_pal;
 wire        fast_boot, swap_ab, gbc_fix;
+wire  [1:0] volume;
 wire        osd_en, osd_active;
 wire  [14:0] osd_color;
 wire  [7:0] osd_x, osd_y;
@@ -97,7 +98,7 @@ companion_gb companion (
     .buttons({1'b0, ~s0_n}),
     .joy1_btns(joy1), .joy2_btns(joy2),
     .system_reset(menu_reset), .sys_model(sys_model), .fast_boot(fast_boot), .swap_ab(swap_ab),
-    .disp_mode(disp_mode), .dmg_pal(dmg_pal), .gbc_fix(gbc_fix),
+    .disp_mode(disp_mode), .dmg_pal(dmg_pal), .gbc_fix(gbc_fix), .volume(volume),
     .image_mounted(sd_mounted), .image_size(sd_img_size),
     .rstart(sd_rstart), .wstart(sd_wstart), .rsector(sd_rsector), .rbusy(sd_rbusy), .rdone(sd_rdone),
     .inbyte(sd_inbyte), .outen(sd_outen), .outaddr(sd_outaddr), .outbyte(sd_outbyte)
@@ -554,12 +555,23 @@ memsys #(.FB_BASE_W(21'd0)) u_mem (
 
 // ================================================================ audio
 wire        clk_audio;
-wire [15:0] aud_l, aud_r;
+wire [15:0] aud_l_raw, aud_r_raw;
 audio_out u_audio (
     .clk(clk_sys), .ce(ce), .mute(gb_reset | paused),
     .in_l(audio_l), .in_r(audio_r), .stereo(2'd0), .volume(3'd4),
-    .clk_audio(clk_audio), .out_l(aud_l), .out_r(aud_r), .smp(), .mono8()
+    .clk_audio(clk_audio), .out_l(aud_l_raw), .out_r(aud_r_raw), .smp(), .mono8()
 );
+
+// The Game Boy's output is quiet next to other cores: a menu gain (x1 .. x8) with clipping instead of wrap-around.
+function automatic [15:0] boost(input [15:0] v, input [1:0] g);
+    reg signed [18:0] w;
+    begin
+        w = $signed(v) <<< g;
+        boost = (w > 19'sd32767) ? 16'sh7FFF : (w < -19'sd32768) ? 16'sh8000 : w[15:0];
+    end
+endfunction
+wire [15:0] aud_l = boost(aud_l_raw, volume);
+wire [15:0] aud_r = boost(aud_r_raw, volume);
 
 // HDMI audio clock in the pixel domain (27 MHz / 562 = 48 kHz). Samples cross from clk_sys: accept a value
 // only after it was stable for two clocks.

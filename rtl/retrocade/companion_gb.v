@@ -44,6 +44,7 @@ module companion_gb (
     output [1:0]  disp_mode,
     output [2:0]  dmg_pal,
     output        gbc_fix,
+    output  [1:0] volume,
 
     // sd card sector interface for the core
     output [7:0]  image_mounted,     // pulses: image N was mounted (or ejected, size 0)
@@ -140,6 +141,7 @@ sysctrl_gb sysctrl (
         .disp_mode(disp_mode),
         .dmg_pal(dmg_pal),
         .gbc_fix(gbc_fix),
+        .volume(volume),
 
         .buttons( { buttons[1], buttons[0] } )
 );

@@ -29,6 +29,12 @@
         <listentry label="Off" value="0"/>
         <listentry label="On" value="1"/>
       </list>
+      <list label="Volume:" id="V" default="2">
+        <listentry label="x1" value="0"/>
+        <listentry label="x2" value="1"/>
+        <listentry label="x4" value="2"/>
+        <listentry label="x8" value="3"/>
+      </list>
       <list label="Swap A/B:" id="W" default="0">
         <listentry label="Off" value="0"/>
         <listentry label="On" value="1"/>
