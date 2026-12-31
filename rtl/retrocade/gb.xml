@@ -18,7 +18,7 @@
   </actions>
   <menu label="Game Boy">
     <fileselector label="Cartridge:" ext="gb;gbc" index="0"/>
-    <fileselector label="Save:" ext="sav" index="1"/>
+    <fileselector label="Save:" ext="sav" index="1" auto="0" size="131072"/>
     <menu label="System">
       <list label="Model:" id="T" default="0" action="reset_hide">
         <listentry label="Auto" value="0"/>

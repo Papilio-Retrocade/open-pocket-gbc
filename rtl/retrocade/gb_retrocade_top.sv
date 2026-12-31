@@ -204,17 +204,19 @@ wire isGBC_game;
 reg  isGBC = 0;
 always @(posedge clk_sys) if (gb_reset) isGBC <= (sys_model == 2'd1) | ((sys_model == 2'd0) & isGBC_game);
 
-// pads: both USB pads play player 1. Companion's button order: joy[8] = A, joy[0] = B (and left stick click),
-// joy[1] = X, joy[3] / joy[9] = Start (joy[9] is the right stick click: the same Start workaround as the NES port),
-// joy[2] = Select; joy[7:4] = right, left, down, up.
+// pads: both pads play player 1. Companion (v2.2.12 and later) sends, through hid.v: A -> joy[8], B -> joy[0],
+// X -> joy[9], Y -> joy[1], View/Select -> joy[2], Menu/Start -> joy[3], D-pad right, left, down, up -> joy[7:4].
+// Game Boy A and B follow the position on the Nintendo layout (A east, B south), so the Xbox B button is Game Boy A
+// and the Xbox A button is Game Boy B; Y and X give the same buttons a second time. "Swap A/B" in the menu turns
+// it round.
 reg isGBC_q = 0;
 always @(posedge clk_sys) isGBC_q <= isGBC;
 wire [11:0] pad = joy1 | joy2;
-wire a_btn = pad[8];
-wire b_btn = pad[0] | pad[1];
+wire a_btn = pad[0] | pad[1];      // Xbox B, Y
+wire b_btn = pad[8] | pad[9];      // Xbox A, X
 wire a_s   = swap_ab ? b_btn : a_btn;
 wire b_s   = swap_ab ? a_btn : b_btn;
-wire [7:0] live_joy = osd_active ? 8'd0 : {pad[5], pad[4], pad[6], pad[7], pad[3] | pad[9], pad[2], b_s, a_s};
+wire [7:0] live_joy = osd_active ? 8'd0 : {pad[5], pad[4], pad[6], pad[7], pad[3], pad[2], b_s, a_s};
 wire  [1:0] joy_p54;
 wire  [3:0] joy_dir     = ~live_joy[7:4] | {4{joy_p54[0]}};
 wire  [3:0] joy_buttons = ~live_joy[3:0] | {4{joy_p54[1]}};

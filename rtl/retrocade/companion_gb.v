@@ -117,8 +117,8 @@ hid hid (
   .joystick1(joy2_btns)
 );
 
-// the osd can be opened via select+start
-wire osd_combo = joy1_btns == 12'b0000_0000_1100;
+// Companion (v2.2.12 and later) opens the menu itself on a 1 s Select+Start hold or the pad's Xbox/PS button, and
+// passes Select and Start to the core: the instant Select+Start shortcut that used to be here would fight with that.
 
 sysctrl_gb sysctrl (
         .clk(clk),
@@ -141,7 +141,7 @@ sysctrl_gb sysctrl (
         .dmg_pal(dmg_pal),
         .gbc_fix(gbc_fix),
 
-        .buttons( { buttons[1] || osd_combo, buttons[0] } )
+        .buttons( { buttons[1], buttons[0] } )
 );
 
 osd_u8g2 osd_u8g2 (
