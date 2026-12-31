@@ -44,6 +44,7 @@ module companion_gb (
     output [1:0]  disp_mode,
     output [2:0]  dmg_pal,
     output        gbc_fix,
+    output  [1:0] volume,
 
     // sd card sector interface for the core
     output [7:0]  image_mounted,     // pulses: image N was mounted (or ejected, size 0)
@@ -117,8 +118,8 @@ hid hid (
   .joystick1(joy2_btns)
 );
 
-// the osd can be opened via select+start
-wire osd_combo = joy1_btns == 12'b0000_0000_1100;
+// Companion (v2.2.12 and later) opens the menu itself on a 1 s Select+Start hold or the pad's Xbox/PS button, and
+// passes Select and Start to the core: the instant Select+Start shortcut that used to be here would fight with that.
 
 sysctrl_gb sysctrl (
         .clk(clk),
@@ -140,8 +141,9 @@ sysctrl_gb sysctrl (
         .disp_mode(disp_mode),
         .dmg_pal(dmg_pal),
         .gbc_fix(gbc_fix),
+        .volume(volume),
 
-        .buttons( { buttons[1] || osd_combo, buttons[0] } )
+        .buttons( { buttons[1], buttons[0] } )
 );
 
 osd_u8g2 osd_u8g2 (

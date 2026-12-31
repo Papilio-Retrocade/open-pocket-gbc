@@ -33,6 +33,7 @@ module sysctrl_gb (
   output reg [1:0]  disp_mode,
   output reg [2:0]  dmg_pal,
   output reg	    gbc_fix,
+  output reg [1:0]  volume,      // audio gain: 0 = x1, 1 = x2, 2 = x4, 3 = x8
 
   input [1:0]	    buttons    // reset button of the board and the OSD combo
 );
@@ -69,6 +70,7 @@ always @(posedge clk) begin
       disp_mode <= 2'd0;
       dmg_pal <= 3'd1;
       gbc_fix <= 1'b1;
+      volume <= 2'd2;
 
       buttons_irq_enable <= 1'b1;  // allow buttons irq
       int_ack <= 8'h00;
@@ -130,6 +132,7 @@ always @(posedge clk) begin
                   if(id == "D") disp_mode <= data_in[1:0];
                   if(id == "P") dmg_pal <= data_in[2:0];
                   if(id == "C") gbc_fix <= data_in[0];
+                  if(id == "V") volume <= data_in[1:0];
                end
             end
 

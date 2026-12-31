@@ -77,6 +77,7 @@ wire        menu_reset;
 wire  [1:0] sys_model, disp_mode;
 wire  [2:0] dmg_pal;
 wire        fast_boot, swap_ab, gbc_fix;
+wire  [1:0] volume;
 wire        osd_en, osd_active;
 wire  [14:0] osd_color;
 wire  [7:0] osd_x, osd_y;
@@ -97,7 +98,7 @@ companion_gb companion (
     .buttons({1'b0, ~s0_n}),
     .joy1_btns(joy1), .joy2_btns(joy2),
     .system_reset(menu_reset), .sys_model(sys_model), .fast_boot(fast_boot), .swap_ab(swap_ab),
-    .disp_mode(disp_mode), .dmg_pal(dmg_pal), .gbc_fix(gbc_fix),
+    .disp_mode(disp_mode), .dmg_pal(dmg_pal), .gbc_fix(gbc_fix), .volume(volume),
     .image_mounted(sd_mounted), .image_size(sd_img_size),
     .rstart(sd_rstart), .wstart(sd_wstart), .rsector(sd_rsector), .rbusy(sd_rbusy), .rdone(sd_rdone),
     .inbyte(sd_inbyte), .outen(sd_outen), .outaddr(sd_outaddr), .outbyte(sd_outbyte)
@@ -204,17 +205,19 @@ wire isGBC_game;
 reg  isGBC = 0;
 always @(posedge clk_sys) if (gb_reset) isGBC <= (sys_model == 2'd1) | ((sys_model == 2'd0) & isGBC_game);
 
-// pads: both USB pads play player 1. Companion's button order: joy[8] = A, joy[0] = B (and left stick click),
-// joy[1] = X, joy[3] / joy[9] = Start (joy[9] is the right stick click: the same Start workaround as the NES port),
-// joy[2] = Select; joy[7:4] = right, left, down, up.
+// pads: both pads play player 1. Companion (v2.2.12 and later) sends, through hid.v: A -> joy[8], B -> joy[0],
+// X -> joy[9], Y -> joy[1], View/Select -> joy[2], Menu/Start -> joy[3], D-pad right, left, down, up -> joy[7:4].
+// Game Boy A and B follow the position on the Nintendo layout (A east, B south), so the Xbox B button is Game Boy A
+// and the Xbox A button is Game Boy B; Y and X give the same buttons a second time. "Swap A/B" in the menu turns
+// it round.
 reg isGBC_q = 0;
 always @(posedge clk_sys) isGBC_q <= isGBC;
 wire [11:0] pad = joy1 | joy2;
-wire a_btn = pad[8];
-wire b_btn = pad[0] | pad[1];
+wire a_btn = pad[0] | pad[1];      // Xbox B, Y
+wire b_btn = pad[8] | pad[9];      // Xbox A, X
 wire a_s   = swap_ab ? b_btn : a_btn;
 wire b_s   = swap_ab ? a_btn : b_btn;
-wire [7:0] live_joy = osd_active ? 8'd0 : {pad[5], pad[4], pad[6], pad[7], pad[3] | pad[9], pad[2], b_s, a_s};
+wire [7:0] live_joy = osd_active ? 8'd0 : {pad[5], pad[4], pad[6], pad[7], pad[3], pad[2], b_s, a_s};
 wire  [1:0] joy_p54;
 wire  [3:0] joy_dir     = ~live_joy[7:4] | {4{joy_p54[0]}};
 wire  [3:0] joy_buttons = ~live_joy[3:0] | {4{joy_p54[1]}};
@@ -237,6 +240,7 @@ wire [22:0] mbc_addr;
 wire        is_cram_addr, cram_rd, cram_wr;
 wire [16:0] cram_addr;
 wire  [7:0] sdram_cart_dout;
+wire [31:0] dbg_cap;
 
 `ifndef RC_NO_CORE
 `ifdef RC_NO_GB
@@ -347,11 +351,15 @@ wire [31:0] lp_wdata, lp_rdata;
 wire  [3:0] lp_be;
 wire        gb_running = ~gb_reset & ~paused;
 
+`ifdef RC_RDCAP
+sdram16 #(.RD_CAPTURE(`RC_RDCAP)) u_sdram (
+`else
 sdram16 u_sdram (
+`endif
     .clk(clk_sys), .resetn(~sys_rst), .ready(sdram_ready),
     .cart_rd_strobe(sdram_rd & ~gb_reset), .cart_wr_strobe(cram_wr & ~gb_reset),
     .cart_addr(is_cram_addr ? (24'h800000 | {7'd0, cram_addr}) : {1'b0, mbc_addr}),
-    .cart_din(cart_di), .cart_dout(sdram_cart_dout),
+    .cart_din(cart_di), .cart_dout(sdram_cart_dout), .dbg_cap(dbg_cap),
     .lp_block(gb_running & ~sdram_rd),
     .lp_req(lp_req), .lp_ack(lp_ack), .lp_we(lp_we), .lp_addr(lp_addr),
     .lp_wdata(lp_wdata), .lp_be(lp_be), .lp_rdata(lp_rdata), .lp_rvalid(lp_rvalid),
@@ -411,6 +419,107 @@ wire        f_vsync  = pat ? pt_vsync  : lcd_vsync;
 wire        f_gbc    = pat ? 1'b1      : isGBC;
 wire        fb_reset = sys_rst | ~sdram_ready | (rom_present & gb_reset);
 
+
+// ================================================================ bring-up status boxes (RC_DEBUG)
+// Six rows of eight boxes in the top left corner of the HDMI picture (green = 1, red = 0), the same idea as
+// RETROCADE_DEBUG in the SNES port. "seen" boxes are sticky: rows 0-1 clear on a power-on reset, rows 2-5 each time
+// the core leaves reset.
+//  row 0 live:    gb_lock, hdmi_lock, sdram_ready, cart mounted, rom_present, core running, ce ticking, OSD closed
+//  row 1 loading: loading seen, ioctl_wr seen, dn_write seen, feed_done seen, dl_ack seen, ROM word != 0 seen, != FF seen, no PANIC (reserved)
+//  row 2 core:    cart_rd seen, nCS low seen, cart_wr seen, ROM bank > 1 seen, joypad polled seen, DMA seen, cart_do != 0 seen, cart_do != FF seen
+//  row 3 lcd:     lcd_on seen, lcd_on live, lcd_clkena seen, lcd_vsync seen, lcd_data != white seen, lcd_data == black seen, mode 3 seen, mode 2 seen
+//  row 4:         frame counter (lcd_vsync edges since the core left reset), bit 7 .. 0 left to right = bit 0 .. 7
+//  row 5:         ext_bus_addr[14:7] each seen set (how far the CPU reached into the cartridge)
+//  row 6: ROM byte read at $0143 (libbet: 80), row 7: at $014D (E4), row 8: at $0104 (CE)
+//  row 9: last cart fetch address [7:0], row 10: {a15, address [14:8]}, row 11: last fetch data
+//  row 12: cart fetch counter [19:12] (live), row 13: isGBC, speed, cram addr, save busy
+`ifdef RC_DEBUG
+localparam DBG_ON = 1'b1;
+reg ce_seen = 0;
+reg [127:0] dbg_q = 128'd0;
+reg [19:0] dbg_rdcnt = 0;
+reg [14:0] dbg_lastaddr = 0;
+reg  [7:0] dbg_lastdata = 0;
+reg        dbg_vs_d = 0;
+reg [7:0]  dbg_frames = 0;
+reg [3:0]  dbg_ceclk = 0;
+always @(posedge clk_sys) begin
+    dbg_vs_d <= lcd_vsync;
+    if (sys_rst) begin
+        dbg_q[15:8] <= 8'd0;
+    end else begin
+        if (loading)           dbg_q[8]  <= 1'b1;
+        if (ioctl_wr)          dbg_q[9]  <= 1'b1;
+        if (dn_write)          dbg_q[10] <= 1'b1;
+        if (feed_done)         dbg_q[11] <= 1'b1;
+        if (dl_ack)            dbg_q[12] <= 1'b1;
+        if (dl_ack && loading && fd_data != 16'h0000) dbg_q[13] <= 1'b1;
+        if (dl_ack && loading && fd_data != 16'hFFFF) dbg_q[14] <= 1'b1;
+    end
+    // live row 0
+    dbg_q[0] <= gb_lock;
+    dbg_q[1] <= hdmi_lock;
+    dbg_q[2] <= sdram_ready;
+    dbg_q[3] <= sd_mounted[0];
+    dbg_q[4] <= rom_present;
+    dbg_q[5] <= ~gb_reset;
+    dbg_q[6] <= ce_seen;
+    dbg_q[7] <= ~osd_active;
+    if (gb_reset) begin
+        dbg_q[47:16] <= 32'd0;
+        dbg_q[127:48] <= 80'd0;
+        dbg_frames <= 8'd0;
+        dbg_rdcnt <= 20'd0;
+    end else begin
+        if (cart_rd)                                   dbg_q[16] <= 1'b1;
+        if (~nCS)                                      dbg_q[17] <= 1'b1;
+        if (cart_wr)                                   dbg_q[18] <= 1'b1;
+        if (mbc_addr[22:14] > 9'd1)                    dbg_q[19] <= 1'b1;
+        if (joy_p54 != 2'b11)                          dbg_q[20] <= 1'b1;
+        if (DMA_on)                                    dbg_q[21] <= 1'b1;
+        if (cart_rd && cart_do != 8'h00)               dbg_q[22] <= 1'b1;
+        if (cart_rd && cart_do != 8'hFF)               dbg_q[23] <= 1'b1;
+        if (lcd_on)                                    dbg_q[24] <= 1'b1;
+        dbg_q[25] <= lcd_on;
+        if (lcd_clkena)                                dbg_q[26] <= 1'b1;
+        if (lcd_vsync)                                 dbg_q[27] <= 1'b1;
+        if (lcd_clkena && lcd_data != 15'h7FFF)        dbg_q[28] <= 1'b1;
+        if (lcd_clkena && lcd_data == 15'h0000)        dbg_q[29] <= 1'b1;
+        if (lcd_mode == 2'd3)                          dbg_q[30] <= 1'b1;
+        if (lcd_mode == 2'd2)                          dbg_q[31] <= 1'b1;
+        if (cart_rd) begin
+            dbg_rdcnt <= dbg_rdcnt + 1'd1;
+            if (ext_bus_addr == 15'h0143 && !ext_bus_a15) dbg_q[55:48] <= cart_do;
+            if (ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[63:56] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0104 && !ext_bus_a15) dbg_q[71:64] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0105 && !ext_bus_a15) dbg_q[79:72] <= cart_do;
+            if (ce && ext_bus_addr == 15'h0106 && !ext_bus_a15) dbg_q[87:80] <= cart_do;
+            dbg_lastaddr <= ext_bus_addr;
+            dbg_lastdata <= cart_do;
+        end
+        dbg_q[95:88]   <= dbg_lastaddr[7:0];
+        dbg_q[103:96]  <= {ext_bus_a15, dbg_lastaddr[14:8]};
+        dbg_q[111:104] <= dbg_lastdata;
+        dbg_q[119:112] <= dbg_rdcnt[19:12];
+        dbg_q[120]     <= isGBC;
+        dbg_q[121]     <= speed;
+        dbg_q[122]     <= is_cram_addr;
+        dbg_q[123]     <= sv_busy;
+        if (lcd_vsync & ~dbg_vs_d) dbg_frames <= dbg_frames + 1'd1;
+        dbg_q[39:32] <= dbg_frames;
+        dbg_q[47:40] <= dbg_q[47:40] | ext_bus_addr[14:7];
+    end
+end
+always @(posedge clk_sys) begin
+    if (ce) dbg_ceclk <= dbg_ceclk + 1'd1;
+    ce_seen <= dbg_ceclk[3];
+end
+wire [159:0] dbg_bits = {dbg_cap, dbg_q};
+`else
+localparam DBG_ON = 1'b0;
+wire [159:0] dbg_bits = 160'd0;
+`endif
+
 // ================================================================ framebuffer
 wire        vs_tgl, line_req_tgl;
 wire  [7:0] line_req_no;
@@ -446,12 +555,23 @@ memsys #(.FB_BASE_W(21'd0)) u_mem (
 
 // ================================================================ audio
 wire        clk_audio;
-wire [15:0] aud_l, aud_r;
+wire [15:0] aud_l_raw, aud_r_raw;
 audio_out u_audio (
     .clk(clk_sys), .ce(ce), .mute(gb_reset | paused),
     .in_l(audio_l), .in_r(audio_r), .stereo(2'd0), .volume(3'd4),
-    .clk_audio(clk_audio), .out_l(aud_l), .out_r(aud_r), .smp(), .mono8()
+    .clk_audio(clk_audio), .out_l(aud_l_raw), .out_r(aud_r_raw), .smp(), .mono8()
 );
+
+// The Game Boy's output is quiet next to other cores: a menu gain (x1 .. x8) with clipping instead of wrap-around.
+function automatic [15:0] boost(input [15:0] v, input [1:0] g);
+    reg signed [18:0] w;
+    begin
+        w = $signed(v) <<< g;
+        boost = (w > 19'sd32767) ? 16'sh7FFF : (w < -19'sd32768) ? 16'sh8000 : w[15:0];
+    end
+endfunction
+wire [15:0] aud_l = boost(aud_l_raw, volume);
+wire [15:0] aud_r = boost(aud_r_raw, volume);
 
 // HDMI audio clock in the pixel domain (27 MHz / 562 = 48 kHz). Samples cross from clk_sys: accept a value
 // only after it was stable for two clocks.
@@ -482,7 +602,7 @@ video_out_rc u_video (
     .line_req_tgl(line_req_tgl), .line_req_no(line_req_no), .vs_tgl(vs_tgl),
     .lb_addr(lb_raddr), .lb_q(lb_q),
     .osd_x(osd_x), .osd_y(osd_y), .osd_enable(osd_en), .osd_color(osd_color),
-    .isGBC(f_gbc), .dmg_pal(dmg_pal), .gbc_raw(~gbc_fix), .disp_mode(disp_mode), .osd_dim(osd_active)
+    .dbg_bits(dbg_bits), .dbg_on(DBG_ON), .isGBC(f_gbc), .dmg_pal(dmg_pal), .gbc_raw(~gbc_fix), .disp_mode(disp_mode), .osd_dim(osd_active)
 );
 
 wire [2:0] tmds;
